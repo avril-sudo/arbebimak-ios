@@ -114,4 +114,5 @@ arbebimak-ios/
 ## Требования
 
 - iOS 16.0+, только iPhone, портретная ориентация.
-- Для сборки: Xcode 15+ и XcodeGen 2.38+ (на macOS) либо GitHub Actions (macOS-раннер, XcodeGen ставится в workflow).
+- Для сборки: Xcode 15+ и XcodeGen 2.38+ (на macOS) либо GitHub Actions (macOS-раннер `macos-latest`, XcodeGen ставится в workflow).
+- Раннер `macos-14` в GitHub Actions выведен из поддержки — в workflow используется `macos-latest` (на декабрь 2026 это `macos-26-arm64`).
