@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>arbebimak — iOS preview</title>
+<style>
+  @font-face {
+    font-family: "Rubik";
+    src: url("assets/Rubik-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Rubik SemiBold";
+    src: url("assets/Rubik-SemiBold.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+  }
+
+  :root {
+    --bg: #0d0d0d;
+    --accent: #9e8cff;
+    --white: #ffffff;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--white);
+    font-family: "Rubik", system-ui, sans-serif;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .stage {
+    position: relative;
+    width: min(390px, 100vw);
+    height: 300px;
+  }
+
+  .label {
+    position: absolute;
+    top: 8px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 15px;
+    line-height: 16px;
+  }
+
+  .sprite-slot {
+    position: absolute;
+    top: 70px;
+    left: 0;
+    right: 0;
+    height: 116px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .sprite {
+    height: 116px;
+    width: auto;
+    user-select: none;
+    -webkit-user-drag: none;
+    will-change: transform, filter, opacity;
+  }
+
+  .status {
+    position: absolute;
+    top: 198px;
+    left: 0;
+    right: 0;
+    height: 56px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .inject {
+    width: 200px;
+    height: 56px;
+    border-radius: 5px;
+    border: 2px solid var(--accent);
+    background: var(--bg);
+    color: var(--white);
+    font: 400 28px/1 "Rubik", sans-serif;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .12s ease, color .12s ease;
+  }
+
+  .inject:hover,
+  .inject:active {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .chars {
+    display: flex;
+    align-items: center;
+    white-space: pre;
+    font-size: 28px;
+    line-height: 1;
+  }
+
+  .chars span {
+    display: inline-block;
+  }
+
+  .chars.pulse { cursor: pointer; }
+
+  .hint {
+    position: fixed;
+    bottom: 16px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 12px;
+    color: #55555f;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="label">arbebimak</div>
+    <div class="sprite-slot"><img id="sprite" class="sprite" alt=""></div>
+    <div class="status" id="status"></div>
+  </div>
+  <div class="hint">превью iOS-приложения · клик по inject</div>
+
+<script>
+  const CYCLE = 1.6;
+  const HOLD = 1.06;
+  const UP = 0.27;
+  const DOWN = 0.27;
+  const SLIDE = 30;
+  const BLUR = 7;
+
+  const SPRITES = [
+    "assets/chibi1.png",
+    "assets/chibi2.png",
+  ];
+
+  const spriteEl = document.getElementById("sprite");
+  const statusEl = document.getElementById("status");
+
+  let state = "waiting";
+  let animStart = 0;
+  let injectedStart = 0;
+  let frozenIndex = 0;
+  let spriteIndex = -1;
+  let waveSpans = [];
+  let pulseSpans = [];
+
+  const smootherstep = (x) => {
+    x = Math.min(Math.max(x, 0), 1);
+    return x * x * x * (x * (x * 6 - 15) + 10);
+  };
+
+  function timeline(elapsed) {
+    const clamped = Math.max(elapsed, 0);
+    const cycleIndex = Math.floor(clamped / CYCLE);
+    const phase = clamped - cycleIndex * CYCLE;
+    let index;
+    let p;
+
+    if (phase < HOLD) {
+      index = cycleIndex & 1;
+      p = 0;
+    } else if (phase < HOLD + UP) {
+      index = cycleIndex & 1;
+      p = smootherstep((phase - HOLD) / UP);
+    } else {
+      index = (cycleIndex + 1) & 1;
+      p = smootherstep(1 - (phase - HOLD - UP) / DOWN);
+    }
+
+    return { index, p, dir: cycleIndex & 1 ? 1 : -1 };
+  }
+
+  function setSprite(index) {
+    if (index === spriteIndex) return;
+    spriteIndex = index;
+    spriteEl.src = SPRITES[index];
+  }
+
+  function setChars(text, mode) {
+    statusEl.innerHTML = "";
+    waveSpans = [];
+    pulseSpans = [];
+
+    const row = document.createElement("div");
+    row.className = "chars" + (mode === "pulse" ? " pulse" : "");
+
+    for (const ch of Array.from(text)) {
+      const span = document.createElement("span");
+      span.textContent = ch === " " ? "\u00a0" : ch;
+      row.appendChild(span);
+      (mode === "pulse" ? pulseSpans : waveSpans).push(span);
+    }
+
+    statusEl.appendChild(row);
+    return row;
+  }
+
+  function resetSprite() {
+    spriteEl.style.transform = "";
+    spriteEl.style.filter = "";
+    spriteEl.style.opacity = "1";
+  }
+
+  function applySprite(p, dir) {
+    spriteEl.style.transform = `translateX(${SLIDE * p * dir}px)`;
+    spriteEl.style.filter = p > 0.001 ? `blur(${BLUR * p}px)` : "";
+    const alpha = (1 - Math.pow(p, 1.8)) * Math.min(1, Math.max(0, (1 - p) / 0.1));
+    spriteEl.style.opacity = String(alpha);
+  }
+
+  function showWaiting() {
+    state = "waiting";
+    setSprite(0);
+    resetSprite();
+    setChars("waiting for csgo");
+  }
+
+  function showReady() {
+    state = "ready";
+    setSprite(0);
+    resetSprite();
+
+    statusEl.innerHTML = "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "inject";
+    button.textContent = "inject";
+    button.addEventListener("click", startInject);
+    statusEl.appendChild(button);
+  }
+
+  function startInject() {
+    if (state !== "ready") return;
+    state = "injecting";
+    animStart = performance.now() / 1000;
+    setChars("injecting");
+  }
+
+  function finishInject(now) {
+    frozenIndex = timeline(now - animStart).index;
+    state = "injected";
+    injectedStart = now;
+    setSprite(frozenIndex);
+    resetSprite();
+
+    const row = setChars("injected", "pulse");
+    row.addEventListener("click", reset);
+  }
+
+  function reset() {
+    if (state !== "injected") return;
+    showReady();
+  }
+
+  function wave(t) {
+    for (let i = 0; i < waveSpans.length; i += 1) {
+      const y = 3 * Math.sin(t * 6 + i * 0.4);
+      waveSpans[i].style.transform = `translateY(${y}px)`;
+    }
+  }
+
+  function pulse(t) {
+    const phase = 0.5 * (1 + Math.sin((t - injectedStart) * 4));
+    const r = Math.round(255 + (158 - 255) * phase);
+    const g = Math.round(255 + (140 - 255) * phase);
+    const color = `rgb(${r}, ${g}, 255)`;
+    for (const span of pulseSpans) span.style.color = color;
+  }
+
+  function frame(nowMs) {
+    const t = nowMs / 1000;
+
+    if (state === "injecting") {
+      if (t - animStart >= 2.0) {
+        finishInject(t);
+      } else {
+        const { index, p, dir } = timeline(t - animStart);
+        setSprite(index);
+        applySprite(p, dir);
+        wave(t);
+      }
+    } else if (state === "injected") {
+      pulse(t);
+    } else if (state === "waiting") {
+      wave(t);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  SPRITES.forEach((src) => {
+    const img = new Image();
+    img.src = src;
+  });
+
+  showWaiting();
+  requestAnimationFrame(frame);
+  setTimeout(() => {
+    if (state === "waiting") showReady();
+  }, 2400);
+</script>
+</body>
+</html>

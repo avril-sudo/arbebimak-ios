@@ -1,0 +1,13 @@
+# XcodeGen output
+Arbebimak.xcodeproj/
+Arbebimak/Info.plist
+
+# Build products
+build/
+DerivedData/
+Payload/
+*.ipa
+*.dSYM
+
+# macOS
+.DS_Store
